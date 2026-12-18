@@ -30,7 +30,7 @@ const rules = {
         meta: {
           '.write': `${M} && $r.matches(/^[A-Z0-9]{5}$/) && !data.exists() && newData.child('hostUid').val() === auth.uid`,
           hostUid: {
-            '.write': `${M} && newData.val() === auth.uid && root.child('rooms/' + $r + '/who/' + auth.uid).isString() && root.child('rooms/' + $r + '/who/' + auth.uid).val().beginsWith('p') && (!${P('')}.exists() || (${P('/online')}.val() === false && ${P('/lastSeen')}.val() < now - 120000))`,
+            '.write': `${M} && newData.val() === auth.uid && root.child('rooms/' + $r + '/who/' + auth.uid).isString() && root.child('rooms/' + $r + '/who/' + auth.uid).val().beginsWith('p') && (!${P('')}.exists() || (${P('/online')}.val() === false && ${P('/lastSeen')}.val() < now - 240000))`,
           },
         },
         seats: {

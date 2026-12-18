@@ -164,7 +164,7 @@ async function tick() {
     }
   }
 
-  // Plätze von Leuten freigeben, die länger als 2 Minuten weg sind.
+  // Plätze von Leuten freigeben, die länger als 4 Minuten weg sind.
   const upd = {};
   for (const [i, s] of Object.entries(room.seats || {})) {
     if (s && s.uid !== uid && gone(s.uid) && !(playing && st.order.includes(s.uid))) {

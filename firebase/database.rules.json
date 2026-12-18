@@ -25,7 +25,7 @@
         "meta": {
           ".write": "(auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && $r.matches(/^[A-Z0-9]{5}$/) && !data.exists() && newData.child('hostUid').val() === auth.uid",
           "hostUid": {
-            ".write": "(auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && newData.val() === auth.uid && root.child('rooms/' + $r + '/who/' + auth.uid).isString() && root.child('rooms/' + $r + '/who/' + auth.uid).val().beginsWith('p') && (!root.child('rooms/' + $r + '/presence/' + data.val() + '').exists() || (root.child('rooms/' + $r + '/presence/' + data.val() + '/online').val() === false && root.child('rooms/' + $r + '/presence/' + data.val() + '/lastSeen').val() < now - 120000))"
+            ".write": "(auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && newData.val() === auth.uid && root.child('rooms/' + $r + '/who/' + auth.uid).isString() && root.child('rooms/' + $r + '/who/' + auth.uid).val().beginsWith('p') && (!root.child('rooms/' + $r + '/presence/' + data.val() + '').exists() || (root.child('rooms/' + $r + '/presence/' + data.val() + '/online').val() === false && root.child('rooms/' + $r + '/presence/' + data.val() + '/lastSeen').val() < now - 240000))"
           }
         },
         "seats": {

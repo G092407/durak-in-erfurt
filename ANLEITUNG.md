@@ -56,7 +56,7 @@ Ergebnis: `config → accessCode: "Domplatz1742"`.
 
 - Der Browser des **Gastgebers** (wer das Zimmer eröffnet) ist der Schiedsrichter: Er mischt und prüft jeden Zug.
   Technisch könnte ein sehr versierter Gastgeber deshalb alle Karten auslesen. Alle anderen sehen nur ihre eigene Hand.
-- Ist jemand länger als **2 Minuten** weg, wird sein Platz frei. Passiert das mitten in der Runde,
+- Ist jemand länger als **4 Minuten** weg, wird sein Platz frei. Passiert das mitten in der Runde,
   ist er der Durak dieser Runde (−1), die anderen bekommen keine Punkte.
   Ist der Gastgeber weg, übernimmt automatisch der nächste Spieler.
 - Zimmer werden gelöscht, wenn der Letzte geht, spätestens nach 12 Stunden ohne Aktivität.

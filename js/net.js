@@ -9,7 +9,7 @@ import { firebaseConfig, VERSION } from './config.js';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const MAX_SEATS = 6;
 export const MAX_SPECS = 4;
-export const RESERVE_MS = 2 * 60 * 1000;
+export const RESERVE_MS = 4 * 60 * 1000;
 const STALE_MS = 12 * 60 * 60 * 1000;
 
 export let db = null;
@@ -178,7 +178,7 @@ export async function sendAction(code, action) {
   await push(r(`rooms/${code}/actions`), { ...action, uid, ts: serverTimestamp() });
 }
 
-// Gastgeber ist länger als 2 Minuten weg: der erste anwesende Spieler übernimmt.
+// Gastgeber ist länger als 4 Minuten weg: der erste anwesende Spieler übernimmt.
 export async function claimHost(code) {
   try {
     await set(r(`rooms/${code}/meta/hostUid`), uid);
