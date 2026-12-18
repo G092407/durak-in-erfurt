@@ -1,0 +1,737 @@
+// Oberfläche: Bildschirme, Spieltisch, Bedienung per Klick, Kartenflüge.
+import * as G from './game.js';
+import * as N from './net.js';
+import { VERSION } from './config.js';
+import { hostFor, startRound } from './host.js';
+import { cardEl, backEl, Flight } from './cards.js';
+
+const $ = (id) => document.getElementById(id);
+const screens = ['gate', 'home', 'privacy', 'game'];
+function show(name) { for (const s of screens) $(s).classList.toggle('hidden', s !== name); }
+
+let roomCode = null;
+let room = null;
+let hand = [];
+let stopRoom = null;
+let stopHand = null;
+let selected = new Set();
+let prevView = null;
+let lastErrTs = 0;
+let lastBannerSeq = null;
+let nickname = localStorage.getItem('durak-nick') || '';
+
+$('version').textContent = 'Version ' + VERSION;
+
+// ---------- Start ----------
+(async function boot() {
+  try {
+    await N.init();
+  } catch (e) {
+    $('loading').textContent = 'Verbindung fehlgeschlagen. Bitte Seite neu laden.';
+    console.error(e);
+    return;
+  }
+  $('loading').classList.add('hidden');
+  if (await N.isMember()) enterHome();
+  else show('gate');
+})();
+
+$('gate-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('gate-msg').textContent = '';
+  const ok = await N.enterAccessCode($('gate-code').value);
+  if (ok) enterHome();
+  else $('gate-msg').textContent = 'Der Code stimmt leider nicht.';
+});
+
+function enterHome() {
+  $('nick').value = nickname;
+  const fromLink = (location.hash || '').replace('#', '').toUpperCase();
+  if (/^[A-Z0-9]{5}$/.test(fromLink)) $('join-code').value = fromLink;
+  show('home');
+  N.cleanupStale();
+}
+
+function readNick() {
+  const n = $('nick').value.trim().replace(/\s+/g, ' ').slice(0, 16);
+  if (!n) { $('home-msg').textContent = 'Bitte gib einen Spitznamen ein.'; return null; }
+  nickname = n;
+  localStorage.setItem('durak-nick', n);
+  return n;
+}
+
+$('btn-create').addEventListener('click', async () => {
+  const n = readNick(); if (!n) return;
+  $('btn-create').disabled = true;
+  try {
+    const code = await N.createRoom(n);
+    openRoom(code);
+  } catch (e) {
+    $('home-msg').textContent = 'Zimmer konnte nicht eröffnet werden.';
+    console.error(e);
+  } finally { $('btn-create').disabled = false; }
+});
+
+$('btn-join').addEventListener('click', async () => {
+  const n = readNick(); if (!n) return;
+  const code = $('join-code').value.trim().toUpperCase();
+  if (!(await N.roomExists(code))) { $('home-msg').textContent = 'Dieses Zimmer gibt es nicht (mehr).'; return; }
+  openRoom(code, true);
+});
+$('join-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-join').click(); });
+
+$('privacy-link').addEventListener('click', (e) => { e.preventDefault(); show('privacy'); });
+$('privacy-close').addEventListener('click', () => show('home'));
+
+// ---------- Zimmer ----------
+let autoSeat = false;
+function openRoom(code, join) {
+  roomCode = code;
+  autoSeat = !!join;
+  history.replaceState(null, '', '#' + code);
+  prevView = null;
+  show('game');
+  $('roomcode').textContent = code;
+  stopRoom = N.watchRoom(code, onRoom);
+  stopHand = N.watchHand(code, (h) => { hand = h || []; render(); });
+}
+
+async function onRoom(data) {
+  if (!data || !data.meta) {
+    if (roomCode) { toast('Das Zimmer wurde geschlossen.'); closeRoomView(); }
+    return;
+  }
+  room = data;
+  if (room.state) normState(room.state);
+  const mine = room.who && room.who[N.uid];
+  if (autoSeat && !mine) {
+    autoSeat = false;
+    await autoJoin();
+    return;
+  }
+  // Ich bin noch eingetragen, aber meine Anwesenheit läuft nicht (Seite neu geladen): wieder starten.
+  if (mine) N.startPresence(roomCode);
+  hostFor(roomCode, room);
+  maybeClaimHost();
+  showErrors();
+  render();
+}
+
+function normState(st) {
+  st.table = (st.table || []).map((p) => ({ a: p.a, d: p.d || null }));
+  st.passed = st.passed || {}; st.out = st.out || {}; st.finished = st.finished || [];
+  st.drawQueue = st.drawQueue || []; st.counts = st.counts || {}; st.names = st.names || {};
+}
+
+async function autoJoin() {
+  const playing = room.meta.status === 'play';
+  const seats = room.seats || {};
+  const specs = room.specs || {};
+  try {
+    if (!playing) {
+      for (let i = 0; i < N.MAX_SEATS; i++) if (!seats[i]) { await N.takeSeat(roomCode, i, nickname, room); return; }
+    }
+    for (let i = 0; i < N.MAX_SPECS; i++) if (!specs[i]) { await N.takeSpec(roomCode, i, nickname, room); return; }
+    toast('Das Zimmer ist voll.');
+  } catch (e) {
+    console.error(e);
+    toast('Beitreten hat nicht geklappt.');
+  }
+}
+
+let claiming = false;
+async function maybeClaimHost() {
+  if (claiming || !room.meta || room.meta.hostUid === N.uid) return;
+  const mine = room.who && room.who[N.uid];
+  if (!mine || mine[0] !== 'p') return;
+  const host = room.meta.hostUid;
+  const p = room.presence && room.presence[host];
+  const gone = !p || (p.online === false && N.serverNow() - (p.lastSeen || 0) > N.RESERVE_MS + 2000);
+  if (!gone) return;
+  // Der erste anwesende Spieler (nach Platznummer) übernimmt.
+  const seats = room.seats || {};
+  for (let i = 0; i < N.MAX_SEATS; i++) {
+    const s = seats[i];
+    if (!s || s.uid === host) continue;
+    const ps = room.presence && room.presence[s.uid];
+    if (ps && ps.online) {
+      if (s.uid === N.uid) { claiming = true; await N.claimHost(roomCode); claiming = false; }
+      return;
+    }
+  }
+}
+setInterval(() => { if (room) { maybeClaimHost(); updateTimers(); } }, 1000);
+
+function closeRoomView() {
+  if (stopRoom) stopRoom(); if (stopHand) stopHand();
+  stopRoom = stopHand = null;
+  hostFor(null, null);
+  roomCode = null; room = null; hand = []; selected.clear();
+  history.replaceState(null, '', location.pathname + location.search);
+  enterHome();
+}
+
+$('btn-leave').addEventListener('click', async () => {
+  if (room && room.meta.status === 'play' && iAmPlayer() && !confirmLeave()) return;
+  const code = roomCode, data = room;
+  closeRoomView();
+  try { await N.leaveRoom(code, data); } catch (e) { console.error(e); }
+});
+function confirmLeave() {
+  return window.confirm('Die Runde läuft noch. Wenn du gehst, bist du der Durak dieser Runde. Wirklich gehen?');
+}
+
+$('btn-copy').addEventListener('click', async () => {
+  const url = location.origin + location.pathname + '#' + roomCode;
+  try { await navigator.clipboard.writeText(url); toast('Link kopiert. Schick ihn deinen Freunden!', true); }
+  catch { toast(url, true); }
+});
+
+function showErrors() {
+  const e = room.errors && room.errors[N.uid];
+  if (e && e.ts > lastErrTs) {
+    if (lastErrTs) toast(e.msg);
+    lastErrTs = e.ts;
+  } else if (!lastErrTs) lastErrTs = 1;
+}
+
+let toastTimer = null;
+function toast(msg, good) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.style.borderColor = good ? '#c9a45c' : '';
+  t.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
+}
+
+// ---------- Hilfen ----------
+const st = () => room && room.state;
+const playing = () => room && room.meta.status === 'play' && st() && st().phase !== 'over';
+const iAmPlayer = () => !!(st() && st().order.includes(N.uid) && playing());
+const nameOf = (u) => {
+  const s = st();
+  if (s && s.names && s.names[u]) return s.names[u];
+  for (const x of Object.values(room.seats || {})) if (x && x.uid === u) return x.name;
+  for (const x of Object.values(room.specs || {})) if (x && x.uid === u) return x.name;
+  const sc = room.scores && room.scores[u];
+  return sc ? sc.name : '?';
+};
+const online = (u) => { const p = room.presence && room.presence[u]; return !p || p.online !== false; };
+
+function send(action) {
+  selected.clear();
+  N.sendAction(roomCode, action).catch(() => toast('Zug konnte nicht gesendet werden.'));
+}
+
+// ---------- Darstellung ----------
+const flight = new Flight($('fly'));
+
+function render() {
+  if (!room) return;
+  const before = flight.snapshot();
+  const s = st();
+  const isPlay = playing();
+  const viewer = isPlay ? (s.order.includes(N.uid) ? N.uid : s.order[0]) : N.uid;
+
+  renderSide();
+  renderSeats(isPlay, viewer);
+  renderTable(isPlay);
+  renderMe(isPlay);
+  renderOver();
+
+  const view = { seq: s && s.seq, round: s && s.round, phase: s && s.phase, table: s ? s.table : [], hand: hand.slice(), counts: s ? { ...s.counts } : {}, move: s && s.move, lastBout: s && s.lastBout, status: room.meta.status };
+  if (prevView && s) animate(prevView, view, before);
+  prevView = view;
+  maybeBanner();
+  updateTimers();
+}
+
+function renderSide() {
+  // Punktestand
+  const sc = Object.entries(room.scores || {}).sort((a, b) => b[1].points - a[1].points);
+  $('scores').innerHTML = '';
+  if (!sc.length) $('scores').innerHTML = '<tr><td class="note">Noch keine Runde gespielt.</td></tr>';
+  for (const [u, v] of sc) {
+    const tr = document.createElement('tr');
+    const n = document.createElement('td'); n.textContent = v.name + (u === N.uid ? ' (du)' : '');
+    const g = document.createElement('td'); g.textContent = v.games + ' R.'; g.className = 'note';
+    const p = document.createElement('td'); p.className = 'p'; p.textContent = v.points;
+    tr.append(n, g, p); $('scores').append(tr);
+  }
+  // Zuschauer
+  const specs = room.specs || {};
+  const list = $('specs'); list.innerHTML = '';
+  let cnt = 0;
+  for (let i = 0; i < N.MAX_SPECS; i++) {
+    const sp = specs[i];
+    if (sp) { cnt++; const d = document.createElement('div'); d.className = 'spec'; d.textContent = '👀 ' + sp.name + (sp.uid === N.uid ? ' (du)' : ''); list.append(d); }
+  }
+  $('spec-count').textContent = `(${cnt}/${N.MAX_SPECS})`;
+  const mine = room.who && room.who[N.uid];
+  if (mine && mine[0] === 'p' && cnt < N.MAX_SPECS && !playing()) {
+    const b = document.createElement('button'); b.className = 'btn small alt'; b.textContent = 'Zuschauen statt mitspielen';
+    b.onclick = () => { const i = firstFree(specs, N.MAX_SPECS); if (i >= 0) N.takeSpec(roomCode, i, nickname, room).catch(() => toast('Geht gerade nicht.')); };
+    list.append(b);
+  }
+  if (!mine && cnt < N.MAX_SPECS) {
+    const b = document.createElement('button'); b.className = 'btn small alt'; b.textContent = 'Als Zuschauer eintreten';
+    b.onclick = () => { const i = firstFree(specs, N.MAX_SPECS); if (i >= 0) N.takeSpec(roomCode, i, nickname, room).catch(() => toast('Geht gerade nicht.')); };
+    list.append(b);
+  }
+  // Gastgeber
+  const hb = $('host-block'); hb.innerHTML = '';
+  const amHost = room.meta.hostUid === N.uid;
+  const label = document.createElement('div'); label.className = 'label'; label.textContent = 'Gastgeber';
+  const who = document.createElement('div'); who.textContent = nameOf(room.meta.hostUid) + (amHost ? ' (du)' : '');
+  hb.append(label, who);
+  if (amHost && !playing()) {
+    const n = Object.values(room.seats || {}).filter(Boolean).length;
+    const b = document.createElement('button'); b.className = 'btn';
+    b.textContent = room.meta.status === 'over' ? 'Nächste Runde' : 'Spiel starten';
+    b.disabled = n < 2;
+    b.onclick = async () => { b.disabled = true; try { await startRound(roomCode, room); } catch (e) { toast(e.message); b.disabled = false; } };
+    hb.append(b);
+    if (n < 2) { const t = document.createElement('div'); t.className = 'note'; t.textContent = 'Mindestens 2 Spieler müssen sitzen.'; hb.append(t); }
+  }
+}
+
+const firstFree = (obj, n) => { for (let i = 0; i < n; i++) if (!obj[i]) return i; return -1; };
+
+// Plätze rund um den Tisch. Ich sitze unten, der nächste (im Uhrzeigersinn) links.
+function seatPos(k, total) {
+  // k = 1..total-1 (Gegner), Winkel von links unten über oben nach rechts unten
+  const n = total - 1;
+  const span = n <= 2 ? 110 : n === 3 ? 150 : 170;
+  const from = 90 + span / 2, to = 90 - span / 2;
+  const ang = n === 1 ? 90 : from + (to - from) * ((k - 1) / (n - 1));
+  const rad = (ang * Math.PI) / 180;
+  return { x: 50 + 43 * Math.cos(rad), y: 50 - 33 * Math.sin(rad) };
+}
+
+function renderSeats(isPlay, viewer) {
+  const box = $('seats'); box.innerHTML = '';
+  const s = st();
+  if (isPlay) {
+    const order = s.order;
+    const vi = order.indexOf(viewer);
+    const spectator = !order.includes(N.uid);
+    const total = order.length;
+    for (let k = spectator ? 0 : 1; k < total; k++) {
+      const u = order[(vi + k) % total];
+      const pos = k === 0 ? { x: 50, y: 98 } : seatPos(k, total);
+      box.append(seatEl(u, pos, s));
+    }
+  } else {
+    // Lobby: 6 Stühle, der eigene Platz unten.
+    const seats = room.seats || {};
+    const mine = room.who && room.who[N.uid];
+    const myIdx = mine && mine[0] === 'p' ? +mine.slice(1) : 0;
+    for (let k = 0; k < N.MAX_SEATS; k++) {
+      const i = (myIdx + k) % N.MAX_SEATS;
+      if (k === 0 && mine && mine[0] === 'p') continue;
+      const pos = k === 0 ? { x: 50, y: 98 } : seatPos(k, N.MAX_SEATS);
+      const sObj = seats[i];
+      const d = document.createElement('div'); d.className = 'seat' + (sObj ? '' : ' free');
+      d.style.left = pos.x + '%'; d.style.top = pos.y + '%';
+      const plate = document.createElement('div'); plate.className = 'plate';
+      if (sObj) {
+        plate.innerHTML = '<span class="nm"></span>'; plate.firstChild.textContent = sObj.name + (online(sObj.uid) ? '' : ' (weg)');
+        if (room.meta.lastDurak === sObj.uid) d.append(capEl());
+      } else {
+        plate.textContent = 'Freier Stuhl';
+      }
+      d.append(plate);
+      if (!sObj) {
+        const b = document.createElement('button'); b.className = 'btn small sitbtn'; b.textContent = 'Hinsetzen';
+        b.onclick = () => N.takeSeat(roomCode, i, nickname, room).catch(() => toast('Der Platz ist schon weg.'));
+        d.append(document.createElement('br'), b);
+      }
+      box.append(d);
+    }
+  }
+}
+
+function capEl() { const c = document.createElement('div'); c.className = 'cap'; c.title = 'Durak der letzten Runde'; c.textContent = '🎓'; return c; }
+
+function seatEl(u, pos, s) {
+  const d = document.createElement('div');
+  d.className = 'seat';
+  d.dataset.seat = u;
+  if (s.turn === u) d.classList.add('turn');
+  if (!online(u)) d.classList.add('offline');
+  if (s.out[u]) d.classList.add('out');
+  d.style.left = pos.x + '%'; d.style.top = pos.y + '%';
+  if (s.lastDurak === u) d.append(capEl());
+  const mini = document.createElement('div'); mini.className = 'mini'; mini.dataset.fan = u;
+  const n = s.counts[u] || 0;
+  const shown = Math.min(n, 12);
+  for (let i = 0; i < shown; i++) {
+    const c = backEl();
+    const spread = Math.min(8, 60 / Math.max(shown, 1));
+    const ang = (i - (shown - 1) / 2) * spread;
+    c.style.transform = `translateX(-50%) rotate(${ang}deg)`;
+    mini.append(c);
+  }
+  const plate = document.createElement('div'); plate.className = 'plate';
+  const role = document.createElement('span'); role.className = 'role'; role.textContent = roleOf(u, s);
+  const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = nameOf(u) + (online(u) ? '' : ' (Verbindung weg)');
+  const cnt = document.createElement('div'); cnt.className = 'count'; cnt.textContent = s.out[u] ? 'fertig ✓' : `${n} Karten`;
+  const tm = document.createElement('div'); tm.className = 'timer'; tm.dataset.timer = u;
+  plate.append(role, nm, cnt, tm);
+  d.append(mini, plate);
+  return d;
+}
+
+function roleOf(u, s) {
+  if (s.phase === 'draw' && s.drawQueue[0] === u) return 'zieht nach';
+  if (s.out[u]) return '';
+  if (u === s.defender) return s.taking ? 'nimmt auf' : 'Verteidiger';
+  if (u === s.attacker) return 'Angreifer';
+  if (u === s.helper) return 'Nachleger';
+  return '';
+}
+
+function renderTable(isPlay) {
+  const s = st();
+  const stock = $('stock'); stock.innerHTML = '';
+  const trumpSlot = $('trump-slot'); trumpSlot.innerHTML = '';
+  const discard = $('discard'); discard.innerHTML = '';
+  const battle = $('battle'); battle.innerHTML = '';
+  $('stock-count').textContent = '';
+  stock.classList.remove('can-draw');
+  stock.onclick = null;
+  battle.classList.remove('can-drop');
+  battle.onclick = null;
+  if (!s || !isPlay) {
+    if (s && s.trumpCard) { /* nach der Runde leerer Tisch */ }
+    return;
+  }
+  if (s.stockCount > 0) {
+    const tc = cardEl(s.trumpCard); tc.dataset.key = 'trump';
+    trumpSlot.append(tc);
+    const layers = Math.min(3, s.stockCount - 1);
+    for (let i = 0; i < Math.max(layers, 0); i++) stock.append(backEl());
+    if (layers <= 0) stock.append(Object.assign(document.createElement('div'), { className: 'card empty' }));
+    $('stock-count').textContent = s.stockCount;
+  } else {
+    const sym = document.createElement('div'); sym.className = 'card empty';
+    sym.innerHTML = `<div class="pip" style="opacity:.75;color:${'HD'.includes(s.trump) ? '#ff9c8f' : '#fff3d6'}">${SUITSYM[s.trump]}</div>`;
+    sym.title = 'Trumpf';
+    trumpSlot.append(sym);
+    $('stock-count').textContent = 'Trumpf';
+  }
+  if (s.phase === 'draw' && s.drawQueue[0] === N.uid) {
+    stock.classList.add('can-draw');
+    stock.onclick = () => send({ type: 'draw' });
+  }
+  const dc = Math.min(5, Math.ceil((s.discardCount || 0) / 4));
+  for (let i = 0; i < dc; i++) { const b = backEl(); b.style.transform = `rotate(${(i * 37) % 23 - 11}deg)`; discard.append(b); }
+
+  // Kampffeld
+  const me = N.uid;
+  const sel = [...selected];
+  const defending = me === s.defender && !s.taking && s.phase === 'attack' && sel.length === 1;
+  s.table.forEach((p, i) => {
+    const pair = document.createElement('div'); pair.className = 'pair';
+    const a = cardEl(p.a); a.classList.add('att'); a.dataset.key = p.a;
+    pair.append(a);
+    if (p.d) { const d = cardEl(p.d); d.classList.add('def'); d.dataset.key = p.d; pair.append(d); }
+    if (defending && !p.d && G.beats(sel[0], p.a, s.trump)) {
+      pair.classList.add('target');
+      a.onclick = (e) => { e.stopPropagation(); send({ type: 'defend', card: sel[0], target: i }); };
+    }
+    battle.append(pair);
+  });
+  if (canPlaySelected()) {
+    battle.classList.add('can-drop');
+    battle.onclick = () => send({ type: 'attack', cards: [...selected] });
+  }
+}
+
+const SUITSYM = { S: '♠', H: '♥', D: '♦', C: '♣' };
+
+// Darf ich die gewählten Karten als Angriff/Nachlegen spielen?
+function canPlaySelected() {
+  const s = st();
+  if (!s || s.phase !== 'attack' || !selected.size) return false;
+  const sel = [...selected];
+  if (G.currentAdder(s) !== N.uid) return false;
+  if (G.unbeatenCount(s) + sel.length > s.counts[s.defender]) return false;
+  if (s.table.length === 0) return sel.every((c) => G.rankOf(c) === G.rankOf(sel[0]));
+  const ranks = G.ranksOnTable(s);
+  return sel.every((c) => ranks.has(G.rankOf(c)));
+}
+
+function playableCards() {
+  const s = st();
+  const set = new Set();
+  if (!s || s.phase !== 'attack') return set;
+  const me = N.uid;
+  if (G.currentAdder(s) === me) {
+    const room = s.counts[s.defender] - G.unbeatenCount(s);
+    if (room > 0) {
+      const ranks = G.ranksOnTable(s);
+      for (const c of hand) if (s.table.length === 0 || ranks.has(G.rankOf(c))) set.add(c);
+    }
+  }
+  if (me === s.defender && !s.taking) {
+    for (const c of hand) if (s.table.some((p) => !p.d && G.beats(c, p.a, s.trump))) set.add(c);
+    if (G.canTransfer(s, me, hand)) for (const c of hand) if (G.rankOf(c) === G.rankOf(s.table[0].a)) set.add(c);
+  }
+  return set;
+}
+
+function renderMe(isPlay) {
+  const s = st();
+  const info = $('me-info'); info.innerHTML = '';
+  const handBox = $('hand'); handBox.innerHTML = '';
+  const ctr = $('controls'); ctr.innerHTML = '';
+  const mine = room.who && room.who[N.uid];
+  const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = nickname || nameOf(N.uid);
+  if (room.meta.lastDurak === N.uid) { nm.textContent += ' 🎓'; nm.title = 'Durak der letzten Runde'; }
+  info.append(nm);
+  const status = document.createElement('div'); status.className = 'status';
+  info.append(status);
+  if (!isPlay) {
+    if (!mine) status.textContent = 'Du bist nur zu Besuch. Such dir einen Stuhl oder schau zu.';
+    else if (mine[0] === 's') status.textContent = 'Du schaust zu. Freie Stühle kannst du zwischen den Runden übernehmen.';
+    else status.textContent = room.meta.hostUid === N.uid ? 'Du bist Gastgeber. Starte das Spiel, sobald alle sitzen.' : 'Warte, bis der Gastgeber das Spiel startet.';
+    return;
+  }
+  if (!s.order.includes(N.uid)) {
+    status.textContent = 'Du schaust zu. Handkarten der Spieler sind verdeckt.';
+    return;
+  }
+  const tm = document.createElement('div'); tm.className = 'timer'; tm.dataset.timer = N.uid; info.append(tm);
+  const role = roleOf(N.uid, s);
+  status.textContent = statusText(s, role);
+
+  const sorted = G.sortHand(hand, s.trump);
+  for (const c of [...selected]) if (!hand.includes(c)) selected.delete(c);
+  const play = playableCards();
+  handBox.classList.toggle('active', play.size > 0);
+  const n = sorted.length;
+  const overlap = n > 12 ? -0.55 : n > 8 ? -0.42 : -0.28;
+  sorted.forEach((c, i) => {
+    const el = cardEl(c);
+    el.dataset.key = c;
+    el.style.margin = `0 calc(var(--cw) * ${overlap / 2})`;
+    const ang = (i - (n - 1) / 2) * Math.min(3, 30 / Math.max(n, 1));
+    el.style.rotate = ang + 'deg';
+    if (selected.has(c)) el.classList.add('sel');
+    if (play.has(c)) {
+      el.classList.add('playable');
+      el.onclick = () => toggleSelect(c);
+    } else if (play.size) el.classList.add('dim');
+    handBox.append(el);
+  });
+
+  // Knöpfe
+  const me = N.uid;
+  const btn = (txt, cls, fn, dis) => { const b = document.createElement('button'); b.className = 'btn ' + (cls || ''); b.textContent = txt; b.onclick = fn; b.disabled = !!dis; ctr.append(b); return b; };
+  if (s.phase === 'attack') {
+    if (G.currentAdder(s) === me) {
+      btn(s.table.length ? `Nachlegen (${selected.size})` : `Ausspielen (${selected.size})`, '', () => send({ type: 'attack', cards: [...selected] }), !canPlaySelected());
+      if (s.table.length) btn(s.taking ? 'Fertig, nichts mehr' : G.unbeatenCount(s) ? 'Fertig (nichts nachlegen)' : 'Bito! (Fertig)', 'alt', () => send({ type: 'pass' }));
+    }
+    if (me === s.defender && !s.taking && s.table.length) {
+      const sel = [...selected];
+      if (G.canTransfer(s, me, hand)) {
+        const r = G.rankOf(s.table[0].a);
+        const ok = sel.length > 0 && sel.every((c) => G.rankOf(c) === r);
+        btn(`Weiterschieben (${ok ? sel.length : 0})`, 'alt', () => send({ type: 'transfer', cards: sel }), !ok);
+      }
+      btn('Aufnehmen', 'red', () => send({ type: 'take' }));
+    }
+  }
+  const hint = document.createElement('div'); hint.className = 'hint'; hint.textContent = hintText(s);
+  ctr.append(hint);
+}
+
+function toggleSelect(c) {
+  const s = st();
+  if (N.uid === s.defender && !s.taking) {
+    // Verteidiger: eine Karte zum Schlagen, oder mehrere gleiche zum Weiterschieben.
+    const transferRank = G.canTransfer(s, N.uid, hand) ? G.rankOf(s.table[0].a) : null;
+    if (selected.has(c)) selected.delete(c);
+    else if (transferRank !== null && G.rankOf(c) === transferRank && [...selected].every((x) => G.rankOf(x) === transferRank)) selected.add(c);
+    else { selected.clear(); selected.add(c); }
+  } else {
+    if (selected.has(c)) selected.delete(c);
+    else {
+      if (s.table.length === 0) for (const x of [...selected]) if (G.rankOf(x) !== G.rankOf(c)) selected.delete(x);
+      selected.add(c);
+    }
+  }
+  render();
+}
+
+function statusText(s, role) {
+  const me = N.uid;
+  if (s.out[me]) return 'Du bist raus, glückwunsch! Schau den anderen zu.';
+  if (s.phase === 'draw') return s.drawQueue[0] === me ? 'Du bist dran mit Aufziehen: Klick auf den Stapel.' : `${nameOf(s.drawQueue[0])} zieht Karten nach.`;
+  const att = nameOf(s.attacker), def = nameOf(s.defender);
+  if (me === s.defender) return s.taking ? 'Du nimmst auf. Die Angreifer dürfen noch nachlegen.' : `${att} greift dich an.`;
+  if (me === s.attacker || me === s.helper) return `Du greifst ${def} an.`;
+  return `${att} greift ${def} an.`;
+}
+
+function hintText(s) {
+  const me = N.uid;
+  if (s.phase === 'draw' && s.drawQueue[0] === me) return 'Klick auf den Stapel';
+  if (s.phase !== 'attack') return '';
+  if (me === s.defender && !s.taking && G.unbeatenCount(s)) return 'Karte wählen, dann die Angriffskarte anklicken.';
+  if (G.currentAdder(s) === me) return s.table.length ? 'Passende Karten wählen und nachlegen.' : 'Karte(n) gleichen Werts wählen und auf den Tisch klicken.';
+  if (me === s.helper && s.table.length) return 'Erst legt der Hauptangreifer nach, dann du.';
+  return '';
+}
+
+function renderOver() {
+  const box = $('over');
+  const s = st();
+  if (!s || s.phase !== 'over' || room.meta.status !== 'over') { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  box.innerHTML = '';
+  const h = document.createElement('h2');
+  h.textContent = `${nameOf(s.durak)} ist der Durak!`;
+  box.append(h);
+  if (s.forfeit) {
+    const p = document.createElement('p'); p.textContent = 'Die Verbindung war zu lange weg, die Runde wurde abgebrochen.'; box.append(p);
+  }
+  const t = document.createElement('table');
+  const rows = [...s.finished.map((u, i) => [`${i + 1}.`, u]), ['Durak', s.durak]];
+  for (const [pl, u] of rows) {
+    const tr = document.createElement('tr');
+    if (u === s.durak) tr.className = 'durak';
+    const a = document.createElement('td'); a.textContent = pl;
+    const b = document.createElement('td'); b.textContent = nameOf(u);
+    const c = document.createElement('td'); const pts = (s.points && s.points[u]) || 0; c.textContent = (pts > 0 ? '+' : '') + pts;
+    tr.append(a, b, c); t.append(tr);
+  }
+  box.append(t);
+  const n = document.createElement('div'); n.className = 'small';
+  n.textContent = room.meta.hostUid === N.uid ? 'Starte rechts die nächste Runde.' : 'Der Gastgeber startet gleich die nächste Runde. Zuschauer können jetzt freie Stühle nehmen.';
+  box.append(n);
+}
+
+// Hinweis-Banner zu Rundenbeginn ("Der Durak wird belehrt").
+function maybeBanner() {
+  const s = st();
+  if (!s || s.move?.type !== 'deal') return;
+  const key = s.round + ':' + s.seq;
+  if (lastBannerSeq === key) return;
+  lastBannerSeq = key;
+  if (!playing()) return;
+  const b = $('banner');
+  if (s.belehrt && s.lastDurak) {
+    b.innerHTML = '🎓 Der Durak wird belehrt! <small></small>';
+    b.querySelector('small').textContent = `${nameOf(s.attacker)} greift ${nameOf(s.lastDurak)} an.`;
+  } else {
+    b.innerHTML = 'Runde ' + s.round + ' <small></small>';
+    b.querySelector('small').textContent = s.lowestTrump
+      ? `${nameOf(s.attacker)} beginnt mit dem niedrigsten Trumpf.`
+      : `${nameOf(s.attacker)} beginnt.`;
+  }
+  b.classList.remove('hidden');
+  b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
+  clearTimeout(b._t);
+  b._t = setTimeout(() => b.classList.add('hidden'), 4200);
+}
+
+function updateTimers() {
+  const s = st();
+  document.querySelectorAll('[data-timer]').forEach((el) => {
+    const u = el.dataset.timer;
+    if (!s || !playing() || s.turn !== u || !s.deadline) { el.textContent = ''; return; }
+    const left = Math.max(0, Math.round((s.deadline - N.serverNow()) / 1000));
+    el.textContent = '⏳ ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+  });
+}
+
+// ---------- Animationen ----------
+function seatRect(u) {
+  if (u === N.uid && st() && st().order.includes(N.uid)) return $('hand').getBoundingClientRect();
+  const el = document.querySelector(`[data-fan="${u}"]`);
+  return el ? el.getBoundingClientRect() : null;
+}
+
+function animate(prev, view, before) {
+  const s = st();
+  const stockRect = $('stock').getBoundingClientRect();
+  const discardRect = $('discard').getBoundingClientRect();
+  const move = view.move || {};
+  const newRound = prev.round !== view.round || (prev.status !== 'play' && view.status === 'play');
+
+  if (newRound && move.type === 'deal') {
+    // Austeilen: reihum je eine Karte, wie am echten Tisch.
+    const order = s.order;
+    const hs = s.handSize;
+    let k = 0;
+    const myCards = G.sortHand(hand, s.trump);
+    for (let r = 0; r < hs; r++) {
+      for (const u of order) {
+        const delay = k++ * 45;
+        if (u === N.uid) {
+          const c = myCards[r];
+          const el = c && document.querySelector(`#hand [data-key="${c}"]`);
+          if (el) flight.fly({ from: stockRect, toEl: el, face: null, delay, flipTo: c });
+        } else {
+          const to = seatRect(u);
+          if (to) flight.fly({ from: stockRect, to, face: null, delay, small: true });
+        }
+      }
+    }
+    return;
+  }
+  if (prev.seq === view.seq) return;
+
+  // 1) Neue Karten auf dem Tisch: von der Hand / vom Platz des Spielers.
+  const prevTable = new Set(prev.table.flatMap((p) => [p.a, p.d].filter(Boolean)));
+  const nowTable = new Set(view.table.flatMap((p) => [p.a, p.d].filter(Boolean)));
+  let i = 0;
+  for (const c of nowTable) {
+    if (prevTable.has(c)) continue;
+    const el = document.querySelector(`#battle [data-key="${c}"]`);
+    if (!el) continue;
+    const from = before.get(c) || seatRect(move.uid) || stockRect;
+    flight.fly({ from, toEl: el, face: c, delay: i++ * 80 });
+  }
+  // 2) Karten verlassen den Tisch: Ablage (Bito) oder zum Aufnehmenden.
+  const lb = view.lastBout;
+  i = 0;
+  for (const c of prevTable) {
+    if (nowTable.has(c)) continue;
+    const from = before.get(c);
+    if (!from) continue;
+    if (lb && lb.took) {
+      const handEl = document.querySelector(`#hand [data-key="${c}"]`);
+      if (handEl) flight.fly({ from, toEl: handEl, face: c, delay: i++ * 60 });
+      else flight.fly({ from, to: seatRect(lb.defender) || discardRect, face: c, delay: i++ * 60, small: true });
+    } else {
+      flight.fly({ from, to: discardRect, face: c, delay: i++ * 50, flipToBack: true });
+    }
+  }
+  // 3) Aufziehen: neue eigene Karten vom Stapel, Gegner bekommen Rückseiten.
+  if (move.type === 'draw' || prev.phase === 'draw') {
+    let d = 0;
+    for (const c of view.hand) {
+      if (prev.hand.includes(c) || prevTable.has(c)) continue;
+      const el = document.querySelector(`#hand [data-key="${c}"]`);
+      if (el) flight.fly({ from: before.get('stock') || stockRect, toEl: el, face: null, flipTo: c, delay: d++ * 90 });
+    }
+    for (const u of Object.keys(view.counts)) {
+      if (u === N.uid) continue;
+      const diff = (view.counts[u] || 0) - (prev.counts[u] || 0);
+      if (diff > 0 && !(lb && lb.took && lb.defender === u && prev.table.length)) {
+        const to = seatRect(u);
+        for (let k = 0; k < diff; k++) if (to) flight.fly({ from: stockRect, to, face: null, delay: k * 90, small: true });
+      }
+    }
+  }
+}
+
+// Nur für lokale Tests mit dem Firebase-Emulator (?emu=1).
+if (new URLSearchParams(location.search).get('emu')) {
+  window.__durak = { state: () => st(), room: () => room, hand: () => hand, send, uid: () => N.uid };
+}

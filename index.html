@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>Durak in Erfurt</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='10' y='4' width='44' height='56' rx='6' fill='%23fff' stroke='%23333' stroke-width='3'/%3E%3Ctext x='32' y='44' font-size='30' text-anchor='middle' fill='%23b0121f'%3E%E2%99%A5%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="room" class="room">
+    <div class="wall">
+      <div class="plaster"></div>
+      <div class="beam"></div>
+      <div class="lamp l1"><div class="cord"></div><div class="shade"></div><div class="glow"></div></div>
+      <div class="lamp l2"><div class="cord"></div><div class="shade"></div><div class="glow"></div></div>
+      <div class="sign" title="Schlunz">
+        <div class="sign-chain c1"></div><div class="sign-chain c2"></div>
+        <div class="sign-board">
+          <div class="sign-small">frisch vom Fass</div>
+          <div class="sign-big">Schlunz</div>
+          <div class="sign-small">Erfurter Bier</div>
+        </div>
+      </div>
+      <div class="wappen" title="Wappen der Stadt Erfurt">
+        <svg viewBox="0 0 100 120" aria-hidden="true">
+          <defs>
+            <linearGradient id="shieldShade" x1="0" x2="1" y1="0" y2="1">
+              <stop offset="0" stop-color="#d8253a"/><stop offset="1" stop-color="#8e0f1d"/>
+            </linearGradient>
+          </defs>
+          <path d="M6 6 H94 V58 C94 90 70 108 50 116 C30 108 6 90 6 58 Z" fill="url(#shieldShade)" stroke="#c9a45c" stroke-width="4"/>
+          <g transform="translate(50 56)" fill="none" stroke="#eef0f2" stroke-width="7" stroke-linecap="round">
+            <circle r="30"/>
+            <g stroke-width="6">
+              <line x1="0" y1="-30" x2="0" y2="30"/>
+              <line x1="-26" y1="-15" x2="26" y2="15"/>
+              <line x1="-26" y1="15" x2="26" y2="-15"/>
+            </g>
+            <circle r="8" fill="#eef0f2"/>
+          </g>
+        </svg>
+      </div>
+      <div class="frame" title="Domberg">
+        <svg viewBox="0 0 160 90" aria-hidden="true">
+          <rect width="160" height="90" fill="#e7c98f"/>
+          <rect y="62" width="160" height="28" fill="#6f5531"/>
+          <g fill="#4a3824">
+            <rect x="18" y="40" width="58" height="24"/><polygon points="18,40 47,26 76,40"/>
+            <rect x="26" y="20" width="9" height="22"/><polygon points="26,20 30.5,6 35,20"/>
+            <rect x="58" y="22" width="9" height="20"/><polygon points="58,22 62.5,10 67,22"/>
+            <rect x="94" y="42" width="40" height="22"/>
+            <polygon points="96,42 100,22 104,42"/><polygon points="110,42 114,18 118,42"/><polygon points="124,42 128,22 132,42"/>
+            <rect x="0" y="58" width="160" height="6"/>
+          </g>
+        </svg>
+      </div>
+      <div class="shelf">
+        <div class="mug"></div><div class="mug"></div><div class="mug small"></div><div class="mug"></div>
+      </div>
+      <div class="wainscot"></div>
+    </div>
+    <div class="floor"></div>
+  </div>
+
+  <!-- Eingang: Website-Zugangscode -->
+  <section id="gate" class="screen panel hidden">
+    <h1>Durak in Erfurt</h1>
+    <p class="sub">Private Kartenrunde. Bitte den Zugangscode eingeben.</p>
+    <form id="gate-form" autocomplete="off">
+      <input id="gate-code" type="password" placeholder="Zugangscode" maxlength="64" required>
+      <button class="btn">Eintreten</button>
+    </form>
+    <p id="gate-msg" class="msg"></p>
+  </section>
+
+  <!-- Startseite: Spitzname, Zimmer -->
+  <section id="home" class="screen panel hidden">
+    <h1>Durak in Erfurt</h1>
+    <p class="sub">Willkommen in der Kneipe! Wie sollen dich die anderen nennen?</p>
+    <input id="nick" type="text" placeholder="Spitzname" maxlength="16">
+    <div class="row">
+      <button id="btn-create" class="btn">Neues Zimmer eröffnen</button>
+    </div>
+    <div class="row">
+      <input id="join-code" type="text" placeholder="Zimmer-Code" maxlength="5">
+      <button id="btn-join" class="btn alt">Beitreten</button>
+    </div>
+    <p id="home-msg" class="msg"></p>
+    <p class="small"><a href="#" id="privacy-link">Datenschutz-Info</a></p>
+  </section>
+
+  <section id="privacy" class="screen panel hidden">
+    <h2>Datenschutz-Info</h2>
+    <p>Diese Seite ist eine private Spielrunde unter Freunden und nicht öffentlich.</p>
+    <ul>
+      <li><b>Was gespeichert wird:</b> dein Spitzname, eine zufällige anonyme Kennung (keine E-Mail, kein Passwort) und der Spielstand deines Zimmers.</li>
+      <li><b>Wo:</b> Die Seite liegt bei GitHub Pages (GitHub Inc.). Der Spielstand liegt in Google Firebase, Rechenzentrum in Belgien. Beide Dienste sehen technisch deine IP-Adresse beim Aufruf.</li>
+      <li><b>Wie lange:</b> Zimmer werden gelöscht, sobald alle sie verlassen, spätestens nach 12 Stunden ohne Aktivität.</li>
+      <li><b>Keine</b> Werbung, kein Tracking, keine Cookies für Statistik.</li>
+    </ul>
+    <p>Fragen oder Löschwunsch: bitte direkt an den Betreiber der Runde wenden.</p>
+    <button id="privacy-close" class="btn">Zurück</button>
+  </section>
+
+  <!-- Spielzimmer -->
+  <section id="game" class="hidden">
+    <div class="stage" id="stage">
+      <div class="table-wrap">
+        <div class="table" id="table">
+          <div class="table-top">
+            <div class="stock-area" id="stock-area">
+              <div class="trump-slot" id="trump-slot"></div>
+              <div class="stock" id="stock"></div>
+              <div class="stock-count" id="stock-count"></div>
+            </div>
+            <div class="battle" id="battle"></div>
+            <div class="discard" id="discard"></div>
+          </div>
+        </div>
+      </div>
+      <div class="seats" id="seats"></div>
+      <div class="banner hidden" id="banner"></div>
+      <div class="over hidden" id="over"></div>
+    </div>
+
+    <div class="me" id="me">
+      <div class="me-info" id="me-info"></div>
+      <div class="hand" id="hand"></div>
+      <div class="controls" id="controls"></div>
+    </div>
+
+    <aside class="side" id="side">
+      <div class="side-block">
+        <div class="label">Zimmer</div>
+        <div class="roomcode" id="roomcode"></div>
+        <button class="btn small" id="btn-copy">Einladungslink kopieren</button>
+      </div>
+      <div class="side-block" id="score-block">
+        <div class="label">Punktestand</div>
+        <table class="scores" id="scores"></table>
+      </div>
+      <div class="side-block">
+        <div class="label">Zuschauer <span id="spec-count"></span></div>
+        <div id="specs"></div>
+      </div>
+      <div class="side-block" id="host-block"></div>
+      <div class="side-block">
+        <button class="btn small alt" id="btn-leave">Zimmer verlassen</button>
+      </div>
+    </aside>
+  </section>
+
+  <div id="fly" class="fly"></div>
+  <div id="toast" class="toast hidden"></div>
+  <div id="version" class="version"></div>
+  <div id="loading" class="loading">Die Kneipe öffnet …</div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

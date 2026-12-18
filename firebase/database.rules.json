@@ -1,0 +1,77 @@
+{
+  "rules": {
+    "config": {
+      ".read": false,
+      ".write": false
+    },
+    "members": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.isString() && newData.val() === root.child('config/accessCode').val()"
+      }
+    },
+    "roomAges": {
+      ".read": "(auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && query.orderByValue == true && query.endAt != null && query.endAt < now - 43200000",
+      "$r": {
+        ".write": "((auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && root.child('rooms/' + $r + '/meta/hostUid').val() === auth.uid) || ((auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && root.child('roomAges/' + $r).isNumber() && root.child('roomAges/' + $r).val() < now - 43200000 && !newData.exists())",
+        ".validate": "newData.isNumber()"
+      }
+    },
+    "rooms": {
+      "$r": {
+        ".read": "(auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && $r.matches(/^[A-Z0-9]{5}$/)",
+        ".write": "((auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && root.child('rooms/' + $r + '/meta/hostUid').val() === auth.uid) || ((auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && root.child('roomAges/' + $r).isNumber() && root.child('roomAges/' + $r).val() < now - 43200000 && !newData.exists())",
+        "meta": {
+          ".write": "(auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && $r.matches(/^[A-Z0-9]{5}$/) && !data.exists() && newData.child('hostUid').val() === auth.uid",
+          "hostUid": {
+            ".write": "(auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && newData.val() === auth.uid && root.child('rooms/' + $r + '/who/' + auth.uid).isString() && root.child('rooms/' + $r + '/who/' + auth.uid).val().beginsWith('p') && (!root.child('rooms/' + $r + '/presence/' + data.val() + '').exists() || (root.child('rooms/' + $r + '/presence/' + data.val() + '/online').val() === false && root.child('rooms/' + $r + '/presence/' + data.val() + '/lastSeen').val() < now - 120000))"
+          }
+        },
+        "seats": {
+          "$i": {
+            ".write": "(auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && $i.matches(/^[0-5]$/) && ((!data.exists() && newData.child('uid').val() === auth.uid && root.child('rooms/' + $r + '/meta/status').val() !== 'play') || (data.child('uid').val() === auth.uid && !newData.exists()))",
+            ".validate": "newData.hasChildren(['uid', 'name']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 16"
+          }
+        },
+        "specs": {
+          "$i": {
+            ".write": "(auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && $i.matches(/^[0-3]$/) && ((!data.exists() && newData.child('uid').val() === auth.uid) || (data.child('uid').val() === auth.uid && !newData.exists()))",
+            ".validate": "newData.hasChildren(['uid', 'name']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 16"
+          }
+        },
+        "who": {
+          "$uid": {
+            ".write": "(auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && auth.uid === $uid",
+            ".validate": "newData.isString() && ((newData.val().matches(/^p[0-5]$/) && newData.parent().parent().child('seats/' + newData.val().replace('p', '') + '/uid').val() === $uid) || (newData.val().matches(/^s[0-3]$/) && newData.parent().parent().child('specs/' + newData.val().replace('s', '') + '/uid').val() === $uid))"
+          }
+        },
+        "presence": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid"
+          }
+        },
+        "actions": {
+          "$a": {
+            ".write": "(auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && !data.exists() && newData.child('uid').val() === auth.uid && root.child('rooms/' + $r + '/who/' + auth.uid).exists()"
+          }
+        }
+      }
+    },
+    "hands": {
+      "$r": {
+        ".read": "((auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && root.child('rooms/' + $r + '/meta/hostUid').val() === auth.uid)",
+        ".write": "((auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && root.child('rooms/' + $r + '/meta/hostUid').val() === auth.uid) || ((auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && root.child('roomAges/' + $r).isNumber() && root.child('roomAges/' + $r).val() < now - 43200000 && !newData.exists())",
+        "$uid": {
+          ".read": "(auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && auth.uid === $uid"
+        }
+      }
+    },
+    "secret": {
+      "$r": {
+        ".read": "((auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && root.child('rooms/' + $r + '/meta/hostUid').val() === auth.uid)",
+        ".write": "((auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && root.child('rooms/' + $r + '/meta/hostUid').val() === auth.uid) || ((auth != null && root.child('config/accessCode').exists() && root.child('members/' + auth.uid).val() === root.child('config/accessCode').val()) && root.child('roomAges/' + $r).isNumber() && root.child('roomAges/' + $r).val() < now - 43200000 && !newData.exists())"
+      }
+    }
+  }
+}
