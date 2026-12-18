@@ -145,7 +145,9 @@ async function tick() {
 
   if (playing) {
     const seated = new Set(Object.values(room.seats || {}).map((s) => s && s.uid));
-    const leaver = st.order.find((u) => u !== uid && (!seated.has(u) || gone(u)));
+    // Nur wer seinen Platz verlassen hat, oder wer länger als 4 Minuten weg ist UND gerade dran ist,
+    // verliert die Runde. Kurze Aussetzer (z. B. Tab im Hintergrund) schaden niemandem.
+    const leaver = st.order.find((u) => u !== uid && !st.out[u] && (!seated.has(u) || (gone(u) && st.turn === u)));
     if (leaver) {
       const g = await loadGame();
       const res = G.applyAction(g.state, g.hands, g.deck, { uid: leaver, type: 'forfeit' });

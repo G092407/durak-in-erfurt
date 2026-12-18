@@ -102,13 +102,41 @@ const botStep = () => {
   }
   return 'wait';
 };
+if (process.argv[3] === 'multi') {
+  await sleep(1500);
+  const st = await p0.evaluate(() => window.__durak.state());
+  const att = st.attacker;
+  const pageOf = async (u) => { for (const p of pages) if ((await p.evaluate(() => window.__durak.uid())) === u) return p; };
+  const ap = await pageOf(att);
+  const h = ['S5', 'H5', 'D5', 'C9', 'S11', 'H13', 'D2'];
+  await fetch(`http://127.0.0.1:9000/hands/${code}/${att}.json?ns=demo-durak-default-rtdb`, { method: 'PUT', headers: { Authorization: 'Bearer owner' }, body: JSON.stringify(h) });
+  await sleep(1500);
+  for (const c of ['S5']) { await ap.click(`#hand [data-key="${c}"]`); await sleep(400); }
+  await ap.screenshot({ path: '/tmp/shot-multi-sel.png' });
+  const btn = await ap.evaluate(() => [...document.querySelectorAll('#controls .btn')].map((b) => b.textContent + (b.disabled ? ' (aus)' : '')));
+  console.log('Knöpfe:', btn);
+  await ap.evaluate(() => [...document.querySelectorAll('#controls .btn')].find((b) => b.textContent.startsWith('Alle')).click());
+  await sleep(2500);
+  console.log('Tisch:', JSON.stringify(await p0.evaluate(() => window.__durak.state().table)));
+  await ap.screenshot({ path: '/tmp/shot-multi.png' });
+  console.log('Fehler:', errors.slice(0, 15).join('\n'));
+  await browser.close(); process.exit(0);
+}
 if (process.argv[3] === 'migrate') {
   for (let k = 0; k < 20; k++) { for (const p of pages) await p.evaluate(botStep).catch(() => {}); await sleep(300); }
   await pages[1].screenshot({ path: '/tmp/shot-layout-p1.png' });
   const hostBefore = await pages[1].evaluate(() => window.__durak.room().meta.hostUid);
   await pages[0].browserContext().close();
-  console.log('Gastgeber weg, warte 2:20 …');
-  await sleep(140000);
+  console.log('Gastgeber weg, andere spielen weiter …');
+  const t1 = Date.now();
+  while (Date.now() - t1 < 330000) {
+    for (const p of pages.slice(1)) await p.evaluate(botStep).catch(() => {});
+    const h = await pages[1].evaluate(() => window.__durak.room().meta.hostUid);
+    if (h !== hostBefore && !globalThis.__logged) { globalThis.__logged = 1; console.log('Gastgeber gewechselt nach', Math.round((Date.now() - t1) / 1000), 's'); }
+    const st = await pages[1].evaluate(() => window.__durak.room().meta.status);
+    if (st === 'over') break;
+    await sleep(300);
+  }
   const r = await pages[1].evaluate(() => { const R = window.__durak.room(); return { host: R.meta.hostUid, me: window.__durak.uid(), status: R.meta.status, durak: R.state.durak, forfeit: R.state.forfeit, seats: Object.values(R.seats || {}).filter(Boolean).map((x) => x.name) }; });
   console.log('vorher', hostBefore, 'nachher', JSON.stringify(r));
   await pages[1].screenshot({ path: '/tmp/shot-migrate.png' });

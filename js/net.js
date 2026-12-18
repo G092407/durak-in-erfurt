@@ -137,6 +137,13 @@ export function startPresence(code) {
   });
 }
 
+// Kommt der Tab aus dem Hintergrund zurück, melden wir uns sofort wieder als anwesend.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && presenceRoom) {
+    set(r(`rooms/${presenceRoom}/presence/${uid}`), { online: true, lastSeen: serverTimestamp() }).catch(() => {});
+  }
+});
+
 export function stopPresence() {
   if (stopConnected) stopConnected();
   stopConnected = null;

@@ -148,6 +148,13 @@ async function maybeClaimHost() {
   const p = room.presence && room.presence[host];
   const gone = !p || (p.online === false && N.serverNow() - (p.lastSeen || 0) > N.RESERVE_MS + 2000);
   if (!gone) return;
+  // Nur übernehmen, wenn der Gastgeber wirklich gebraucht wird: im Spiel liegen unbearbeitete Züge
+  // oder die Zugzeit ist abgelaufen. Außerhalb einer Runde reicht die Abwesenheit.
+  if (playing()) {
+    const pending = room.actions && Object.keys(room.actions).length > 0;
+    const overdue = st().deadline && N.serverNow() > st().deadline + 15000;
+    if (!pending && !overdue) return;
+  }
   // Der erste anwesende Spieler (nach Platznummer) übernimmt.
   const seats = room.seats || {};
   for (let i = 0; i < N.MAX_SEATS; i++) {
@@ -306,7 +313,7 @@ function seatPos(k, total) {
   const from = 90 + span / 2, to = 90 - span / 2;
   const ang = n === 1 ? 90 : from + (to - from) * ((k - 1) / (n - 1));
   const rad = (ang * Math.PI) / 180;
-  return { x: 50 + 43 * Math.cos(rad), y: 50 - 33 * Math.sin(rad) };
+  return { x: 50 + 43 * Math.cos(rad), y: 58 - 26 * Math.sin(rad) };
 }
 
 function renderSeats(isPlay, viewer) {
@@ -450,6 +457,7 @@ function renderTable(isPlay) {
 }
 
 const SUITSYM = { S: '♠', H: '♥', D: '♦', C: '♣' };
+const RANKNAME = { 11: 'Bube', 12: 'Dame', 13: 'König', 14: 'Ass' };
 
 // Darf ich die gewählten Karten als Angriff/Nachlegen spielen?
 function canPlaySelected() {
@@ -520,6 +528,7 @@ function renderMe(isPlay) {
     const ang = (i - (n - 1) / 2) * Math.min(3, 30 / Math.max(n, 1));
     el.style.rotate = ang + 'deg';
     if (selected.has(c)) el.classList.add('sel');
+    else if (play.has(c) && selected.size && [...selected].some((x) => G.rankOf(x) === G.rankOf(c)) && (G.currentAdder(s) === N.uid || G.canTransfer(s, N.uid, hand))) el.classList.add('same');
     if (play.has(c)) {
       el.classList.add('playable');
       el.onclick = () => toggleSelect(c);
@@ -533,6 +542,16 @@ function renderMe(isPlay) {
   if (s.phase === 'attack') {
     if (G.currentAdder(s) === me) {
       btn(s.table.length ? `Nachlegen (${selected.size})` : `Ausspielen (${selected.size})`, '', () => send({ type: 'attack', cards: [...selected] }), !canPlaySelected());
+      // Schnellknopf: alle Karten dieses Werts auf einmal (so viele der Verteidiger schlagen kann).
+      const selArr = [...selected];
+      if (selArr.length && selArr.every((c) => G.rankOf(c) === G.rankOf(selArr[0]))) {
+        const r = G.rankOf(selArr[0]);
+        const free = s.counts[s.defender] - G.unbeatenCount(s);
+        const same = hand.filter((c) => G.rankOf(c) === r && play.has(c)).slice(0, free);
+        if (same.length > selArr.length) {
+          btn(`Alle ${same.length} × ${RANKNAME[r] || r} ${s.table.length ? 'nachlegen' : 'ausspielen'}`, '', () => send({ type: 'attack', cards: same }));
+        }
+      }
       if (s.table.length) btn(s.taking ? 'Fertig, nichts mehr' : G.unbeatenCount(s) ? 'Fertig (nichts nachlegen)' : 'Bito! (Fertig)', 'alt', () => send({ type: 'pass' }));
     }
     if (me === s.defender && !s.taking && s.table.length) {
@@ -582,7 +601,11 @@ function hintText(s) {
   if (s.phase === 'draw' && s.drawQueue[0] === me) return 'Klick auf den Stapel';
   if (s.phase !== 'attack') return '';
   if (me === s.defender && !s.taking && G.unbeatenCount(s)) return 'Karte wählen, dann die Angriffskarte anklicken.';
-  if (G.currentAdder(s) === me) return s.table.length ? 'Passende Karten wählen und nachlegen.' : 'Karte(n) gleichen Werts wählen und auf den Tisch klicken.';
+  if (G.currentAdder(s) === me) {
+    const sel = [...selected];
+    if (sel.length && hand.some((c) => !selected.has(c) && G.rankOf(c) === G.rankOf(sel[0]))) return 'Tipp: Die leuchtenden Karten gleichen Werts kannst du dazunehmen (anklicken).';
+    return s.table.length ? 'Passende Karten wählen und nachlegen. Mehrere auf einmal sind erlaubt.' : 'Eine oder mehrere Karten gleichen Werts anklicken, dann ausspielen.';
+  }
   if (me === s.helper && s.table.length) return 'Erst legt der Hauptangreifer nach, dann du.';
   return '';
 }

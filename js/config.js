@@ -1,5 +1,5 @@
 // Versionsnummer: bei jedem Update hier hochzählen, sie wird auf der Seite angezeigt.
-export const VERSION = '0.1.1';
+export const VERSION = '0.1.2';
 
 // Firebase-Zugangsdaten (nicht geheim, sie stehen bei jeder Firebase-Website im Code).
 // Der eigentliche Schutz sind die Sicherheitsregeln und der Website-Zugangscode in der Datenbank.
