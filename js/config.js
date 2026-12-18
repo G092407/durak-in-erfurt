@@ -1,5 +1,5 @@
 // Versionsnummer: bei jedem Update hier hochzählen, sie wird auf der Seite angezeigt.
-export const VERSION = '0.1.2';
+export const VERSION = '0.2.0';
 
 // Firebase-Zugangsdaten (nicht geheim, sie stehen bei jeder Firebase-Website im Code).
 // Der eigentliche Schutz sind die Sicherheitsregeln und der Website-Zugangscode in der Datenbank.
@@ -9,4 +9,11 @@ export const firebaseConfig = {
   databaseURL: 'https://durak-in-erfurt-default-rtdb.europe-west1.firebasedatabase.app',
   projectId: 'durak-in-erfurt',
   appId: '1:72366346940:web:35494e036a60c2f7ac36b9',
+};
+
+// Hintergrundbild der Kneipe. Solange kein Bild da ist (image: null), wird die Kneipe gezeichnet.
+// quad = die vier Tischecken im Bild (umgerechnet auf 1600×900): hinten links, hinten rechts, vorne rechts, vorne links.
+export const BACKGROUND = {
+  image: null,
+  quad: null,
 };

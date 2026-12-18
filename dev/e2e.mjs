@@ -45,7 +45,7 @@ for (let i = 1; i < N + 1; i++) {
 const spec = pages.pop();
 await spec.evaluate(() => [...document.querySelectorAll('.side .btn')].find((b) => b.textContent.includes('Zuschauen'))?.click());
 await sleep(1500);
-await p0.screenshot({ path: '/tmp/shot-lobby.png' });
+await p0.screenshot({ path: '/tmp/shot-lobby.png' }); if (process.argv[3]==='lobby') { await browser.close(); process.exit(0); }
 console.log('Sitze:', await p0.evaluate(() => JSON.stringify(window.__durak.room().seats)), 'Zuschauer:', await p0.evaluate(() => JSON.stringify(window.__durak.room().specs)));
 // Zuschauer darf keine Hand lesen: Versuch
 await p0.evaluate(() => [...document.querySelectorAll('#host-block .btn')][0].click());

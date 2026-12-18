@@ -4,6 +4,9 @@ import * as N from './net.js';
 import { VERSION } from './config.js';
 import { hostFor, startRound } from './host.js';
 import { cardEl, backEl, Flight } from './cards.js';
+import * as S from './scene.js';
+import { drawBackground, chairSVG, mugSVG } from './art.js';
+import { BACKGROUND } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 const screens = ['gate', 'home', 'privacy', 'game'];
@@ -21,6 +24,22 @@ let lastBannerSeq = null;
 let nickname = localStorage.getItem('durak-nick') || '';
 
 $('version').textContent = 'Version ' + VERSION;
+
+// ---------- Szene aufbauen ----------
+let hasImage = false;
+S.fitStage($('stage'));
+if (BACKGROUND && BACKGROUND.image) {
+  S.setQuad(BACKGROUND.quad);
+  const img = $('bg-img');
+  img.src = BACKGROUND.image;
+  img.classList.remove('hidden');
+  $('bg').classList.add('hidden');
+  $('plane').classList.add('has-image');
+  hasImage = true;
+} else {
+  drawBackground($('bg'));
+}
+$('plane').style.transform = S.planeTransform();
 
 // ---------- Start ----------
 (async function boot() {
@@ -174,6 +193,7 @@ function closeRoomView() {
   stopRoom = stopHand = null;
   hostFor(null, null);
   roomCode = null; room = null; hand = []; selected.clear();
+  for (const id of ['seats', 'fans', 'chairs', 'props', 'battle', 'stock', 'trump-slot', 'discard', 'stock-count']) $(id).innerHTML = '';
   history.replaceState(null, '', location.pathname + location.search);
   enterHome();
 }
@@ -255,17 +275,7 @@ function render() {
 }
 
 function renderSide() {
-  // Punktestand
-  const sc = Object.entries(room.scores || {}).sort((a, b) => b[1].points - a[1].points);
-  $('scores').innerHTML = '';
-  if (!sc.length) $('scores').innerHTML = '<tr><td class="note">Noch keine Runde gespielt.</td></tr>';
-  for (const [u, v] of sc) {
-    const tr = document.createElement('tr');
-    const n = document.createElement('td'); n.textContent = v.name + (u === N.uid ? ' (du)' : '');
-    const g = document.createElement('td'); g.textContent = v.games + ' R.'; g.className = 'note';
-    const p = document.createElement('td'); p.className = 'p'; p.textContent = v.points;
-    tr.append(n, g, p); $('scores').append(tr);
-  }
+  renderProps();
   // Zuschauer
   const specs = room.specs || {};
   const list = $('specs'); list.innerHTML = '';
@@ -305,49 +315,66 @@ function renderSide() {
 
 const firstFree = (obj, n) => { for (let i = 0; i < n; i++) if (!obj[i]) return i; return -1; };
 
-// Plätze rund um den Tisch. Ich sitze unten, der nächste (im Uhrzeigersinn) links.
-function seatPos(k, total) {
-  // k = 1..total-1 (Gegner), Winkel von links unten über oben nach rechts unten
-  const n = total - 1;
-  const span = n <= 2 ? 110 : n === 3 ? 150 : 170;
-  const from = 90 + span / 2, to = 90 - span / 2;
-  const ang = n === 1 ? 90 : from + (to - from) * ((k - 1) / (n - 1));
-  const rad = (ang * Math.PI) / 180;
-  return { x: 50 + 43 * Math.cos(rad), y: 58 - 26 * Math.sin(rad) };
+// ---------- Plätze rund um den Tisch ----------
+// Ich sitze vorne (unten). Der nächste Spieler im Uhrzeigersinn sitzt links, dann hinten, dann rechts.
+function outside(spot, d) {
+  if (spot.side === 'left') return S.project(-d, spot.y);
+  if (spot.side === 'right') return S.project(S.PW + d, spot.y);
+  return S.project(spot.x, -d);
 }
 
 function renderSeats(isPlay, viewer) {
   const box = $('seats'); box.innerHTML = '';
+  const fans = $('fans'); fans.innerHTML = '';
+  const chairs = $('chairs'); chairs.innerHTML = '';
   const s = st();
+  const drawChair = (spot) => {
+    if (hasImage) return;
+    const p = outside(spot, spot.side === 'back' ? 40 : 70);
+    const c = document.createElement('div'); c.className = 'chair';
+    c.innerHTML = chairSVG(spot.side);
+    c.style.left = p.x + 'px'; c.style.top = (p.y - (spot.side === 'back' ? 25 : 10)) + 'px';
+    c.style.transform = `translate(-50%, -50%) scale(${Math.min(1.1, p.s * (spot.side === 'back' ? 0.95 : 1.25))})`;
+    chairs.append(c);
+  };
   if (isPlay) {
     const order = s.order;
     const vi = order.indexOf(viewer);
     const spectator = !order.includes(N.uid);
     const total = order.length;
-    for (let k = spectator ? 0 : 1; k < total; k++) {
-      const u = order[(vi + k) % total];
-      const pos = k === 0 ? { x: 50, y: 98 } : seatPos(k, total);
-      box.append(seatEl(u, pos, s));
-    }
+    const others = [];
+    for (let k = spectator ? 0 : 1; k < total; k++) others.push(order[(vi + k) % total]);
+    const spots = S.seatSpots(others.length);
+    others.forEach((u, k) => {
+      const spot = spots[k];
+      drawChair(spot);
+      fans.append(fanEl(u, spot, s));
+      box.append(seatEl(u, spot, s));
+    });
   } else {
-    // Lobby: 6 Stühle, der eigene Platz unten.
+    // Lobby: 6 Plätze, der eigene vorne.
     const seats = room.seats || {};
     const mine = room.who && room.who[N.uid];
     const myIdx = mine && mine[0] === 'p' ? +mine.slice(1) : 0;
-    for (let k = 0; k < N.MAX_SEATS; k++) {
-      const i = (myIdx + k) % N.MAX_SEATS;
-      if (k === 0 && mine && mine[0] === 'p') continue;
-      const pos = k === 0 ? { x: 50, y: 98 } : seatPos(k, N.MAX_SEATS);
+    const iSit = mine && mine[0] === 'p';
+    const spots = S.seatSpots(iSit ? N.MAX_SEATS - 1 : N.MAX_SEATS);
+    let k = 0;
+    for (let j = 0; j < N.MAX_SEATS; j++) {
+      const i = (myIdx + j) % N.MAX_SEATS;
+      if (j === 0 && iSit) continue;
+      const spot = spots[k++];
+      drawChair(spot);
       const sObj = seats[i];
+      const pos = outside(spot, spot.side === 'back' ? 10 : 30);
       const d = document.createElement('div'); d.className = 'seat' + (sObj ? '' : ' free');
-      d.style.left = pos.x + '%'; d.style.top = pos.y + '%';
+      d.style.left = pos.x + 'px'; d.style.top = pos.y + 'px';
+      if (sObj && room.meta.lastDurak === sObj.uid) d.append(capEl());
       const plate = document.createElement('div'); plate.className = 'plate';
       if (sObj) {
-        plate.innerHTML = '<span class="nm"></span>'; plate.firstChild.textContent = sObj.name + (online(sObj.uid) ? '' : ' (weg)');
-        if (room.meta.lastDurak === sObj.uid) d.append(capEl());
-      } else {
-        plate.textContent = 'Freier Stuhl';
-      }
+        const nm = document.createElement('span'); nm.className = 'nm';
+        nm.textContent = sObj.name + (online(sObj.uid) ? '' : ' (weg)');
+        plate.append(nm);
+      } else plate.textContent = 'Freier Stuhl';
       d.append(plate);
       if (!sObj) {
         const b = document.createElement('button'); b.className = 'btn small sitbtn'; b.textContent = 'Hinsetzen';
@@ -361,33 +388,72 @@ function renderSeats(isPlay, viewer) {
 
 function capEl() { const c = document.createElement('div'); c.className = 'cap'; c.title = 'Durak der letzten Runde'; c.textContent = '🎓'; return c; }
 
-function seatEl(u, pos, s) {
+// Verdeckte Karten eines Gegners, als Fächer auf dem Tisch vor seinem Platz.
+function fanEl(u, spot, s) {
+  const f = document.createElement('div'); f.className = 'fan'; f.dataset.fan = u;
+  if (s.turn === u) f.classList.add('turn');
+  f.style.left = spot.x + 'px'; f.style.top = spot.y + 'px';
+  f.style.transform = `rotate(${spot.rot}deg)`;
+  const n = Math.min(s.counts[u] || 0, 14);
+  const spread = Math.min(9, 70 / Math.max(n, 1));
+  for (let i = 0; i < n; i++) {
+    const c = backEl();
+    c.style.transform = `rotate(${(i - (n - 1) / 2) * spread}deg)`;
+    f.append(c);
+  }
+  return f;
+}
+
+function seatEl(u, spot, s) {
+  const pos = outside(spot, spot.side === 'back' ? 10 : 34);
   const d = document.createElement('div');
   d.className = 'seat';
   d.dataset.seat = u;
   if (s.turn === u) d.classList.add('turn');
   if (!online(u)) d.classList.add('offline');
   if (s.out[u]) d.classList.add('out');
-  d.style.left = pos.x + '%'; d.style.top = pos.y + '%';
-  if (s.lastDurak === u) d.append(capEl());
-  const mini = document.createElement('div'); mini.className = 'mini'; mini.dataset.fan = u;
+  d.style.left = pos.x + 'px'; d.style.top = pos.y + 'px';
   const n = s.counts[u] || 0;
-  const shown = Math.min(n, 12);
-  for (let i = 0; i < shown; i++) {
-    const c = backEl();
-    const spread = Math.min(8, 60 / Math.max(shown, 1));
-    const ang = (i - (shown - 1) / 2) * spread;
-    c.style.transform = `translateX(-50%) rotate(${ang}deg)`;
-    mini.append(c);
-  }
   const plate = document.createElement('div'); plate.className = 'plate';
   const role = document.createElement('span'); role.className = 'role'; role.textContent = roleOf(u, s);
-  const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = nameOf(u) + (online(u) ? '' : ' (Verbindung weg)');
+  const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = (s.lastDurak === u ? '🎓 ' : '') + nameOf(u) + (online(u) ? '' : ' (Verbindung weg)');
   const cnt = document.createElement('div'); cnt.className = 'count'; cnt.textContent = s.out[u] ? 'fertig ✓' : `${n} Karten`;
   const tm = document.createElement('div'); tm.className = 'timer'; tm.dataset.timer = u;
   plate.append(role, nm, cnt, tm);
-  d.append(mini, plate);
+  d.append(plate);
   return d;
+}
+
+// Requisiten auf dem Tisch: Bierdeckel, Tafel mit Punktestand.
+function renderProps() {
+  const props = $('props'); props.innerHTML = '';
+  for (const [x, y] of [[90, 90], [1310, 90]]) {
+    const c = document.createElement('div'); c.className = 'coaster'; c.style.left = x + 'px'; c.style.top = y + 'px'; props.append(c);
+  }
+  const slate = document.createElement('div'); slate.className = 'slate';
+  slate.style.left = '1000px'; slate.style.top = '430px';
+  const h = document.createElement('h4'); h.textContent = 'Punkte'; slate.append(h);
+  const t = document.createElement('table');
+  const sc = Object.entries(room.scores || {}).sort((a, b) => b[1].points - a[1].points).slice(0, 6);
+  if (!sc.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.textContent = 'noch nix'; tr.append(td); t.append(tr); }
+  for (const [u, v] of sc) {
+    const tr = document.createElement('tr');
+    const n = document.createElement('td'); n.textContent = v.name;
+    const p = document.createElement('td'); p.className = 'p'; p.textContent = v.points;
+    tr.append(n, p); t.append(tr);
+  }
+  slate.append(t);
+  props.append(slate);
+  // Krüge (aufrecht, daher flach gezeichnet und auf die Bierdeckel gestellt)
+  const mugs = $('mugs');
+  if (!mugs.childElementCount) {
+    for (const [x, y] of [[90, 90], [1310, 90]]) {
+      const p = S.project(x, y);
+      const m = document.createElement('div'); m.className = 'mug'; m.innerHTML = mugSVG();
+      m.style.left = p.x + 'px'; m.style.top = p.y + 'px'; m.style.transform = `translate(-50%, -92%) scale(${p.s * 1.15})`; m.style.transformOrigin = '50% 92%';
+      mugs.append(m);
+    }
+  }
 }
 
 function roleOf(u, s) {
@@ -676,7 +742,13 @@ function updateTimers() {
 function seatRect(u) {
   if (u === N.uid && st() && st().order.includes(N.uid)) return $('hand').getBoundingClientRect();
   const el = document.querySelector(`[data-fan="${u}"]`);
-  return el ? el.getBoundingClientRect() : null;
+  if (el && el.firstElementChild) {
+    let l = 1e9, t = 1e9, r = -1e9, b = -1e9;
+    for (const c of el.children) { const q = c.getBoundingClientRect(); l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom); }
+    return { left: l, top: t, width: r - l, height: b - t, right: r, bottom: b };
+  }
+  const pl = document.querySelector(`[data-seat="${u}"]`);
+  return pl ? pl.getBoundingClientRect() : null;
 }
 
 function animate(prev, view, before) {
