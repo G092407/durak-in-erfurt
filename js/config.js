@@ -1,5 +1,5 @@
 // Versionsnummer: bei jedem Update hier hochzählen, sie wird auf der Seite angezeigt.
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 
 // Firebase-Zugangsdaten (nicht geheim, sie stehen bei jeder Firebase-Website im Code).
 // Der eigentliche Schutz sind die Sicherheitsregeln und der Website-Zugangscode in der Datenbank.
@@ -14,6 +14,6 @@ export const firebaseConfig = {
 // Hintergrundbild der Kneipe. Solange kein Bild da ist (image: null), wird die Kneipe gezeichnet.
 // quad = die vier Tischecken im Bild (umgerechnet auf 1600×900): hinten links, hinten rechts, vorne rechts, vorne links.
 export const BACKGROUND = {
-  image: null,
-  quad: null,
+  image: 'img/kneipe.jpg',
+  quad: [[340, 337], [1262, 337], [1535, 810], [68, 810]],
 };
