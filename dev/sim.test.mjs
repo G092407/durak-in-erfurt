@@ -89,11 +89,18 @@ function expectFail(fn, msg) { try { fn(); } catch (e) { if (e instanceof G.Rule
   // c darf noch nicht nachlegen (a zuerst)
   expectFail(() => G.applyAction(r.state, r.hands, [], { uid: 'c', type: 'attack', cards: ['C2'] }), 'Reihenfolge Nachlegen');
   // 2 Spieler: zurückschieben auf den Angreifer
-  const st2 = { ...st, order: ['a', 'b'], counts: { a: 3, b: 3 }, helper: null };
+  const st2 = { ...st, order: ['a', 'b'], counts: { a: 3, b: 3 }, helper: null, firstDefender: 'b' };
   hands = { a: ['S5', 'C9', 'D9'], b: ['H5', 'D7', 'S2'] };
   r = G.applyAction(st2, hands, [], { uid: 'a', type: 'attack', cards: ['S5'] });
   r = G.applyAction(r.state, r.hands, [], { uid: 'b', type: 'transfer', cards: ['H5'] });
   if (r.state.defender !== 'a' || r.state.attacker !== 'b') throw new Error('Zurückschieben falsch');
+  // a schlägt -> b (zuerst Angegriffener) greift als Nächster an, nicht a erneut b
+  {
+    const r2 = G.applyAction({ ...r.state, stockCount: 0 }, { ...r.hands, a: ['S9', 'H9', 'C2'] }, [], { uid: 'a', type: 'defend', card: 'S9', target: 0 });
+    const r3 = G.applyAction(r2.state, r2.hands, [], { uid: 'a', type: 'defend', card: 'H9', target: 1 });
+    const r4 = G.applyAction(r3.state, r3.hands, [], { uid: 'b', type: 'pass' });
+    if (r4.state.attacker !== 'b' || r4.state.defender !== 'a') throw new Error('Nach Weiterschieben falscher Angreifer: ' + r4.state.attacker);
+  }
   // Letzter Stich: Verteidiger schlägt mit letzter Karte, beide leer -> Verteidiger ist Durak
   const st3 = { ...st2, counts: { a: 1, b: 1 } };
   r = G.applyAction(st3, { a: ['S5'], b: ['S9'] }, [], { uid: 'a', type: 'attack', cards: ['S5'] });

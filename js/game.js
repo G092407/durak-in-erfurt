@@ -178,6 +178,8 @@ function setRoles(st, attacker) {
   st.passed = {};
   st.taking = false;
   st.phase = 'attack';
+  st.firstDefender = st.defender;
+  st.transferred = false;
 }
 
 // ---------- Züge ----------
@@ -254,6 +256,7 @@ export function applyAction(state, handsIn, deckIn, action) {
       const h = nextActive(st, nd);
       st.helper = h && h !== uid ? h : null;
       st.passed = {};
+      st.transferred = true;
       st.move.newDefender = nd;
       break;
     }
@@ -372,6 +375,12 @@ function endBout(st, hands, took) {
   if (checkGameOver(st)) { finalize(st, hands); return; }
 
   st.nextAttacker = took ? nextActive(st, def) : (isOut(st, def) ? nextActive(st, def) : def);
+  // Hausregel: Wurde weitergeschoben und landet der Angriff am Ende NICHT wieder beim zuerst
+  // Angegriffenen, ist dieser als Nächster mit Angreifen dran (er wird nicht erneut angegriffen).
+  const first = st.firstDefender;
+  if (st.transferred && first && first !== def) {
+    st.nextAttacker = isOut(st, first) ? nextActive(st, first) : first;
+  }
 
   // Aufziehen: Hauptangreifer, dann die anderen im Uhrzeigersinn, Verteidiger zuletzt.
   const q = [];
