@@ -225,3 +225,9 @@ button, input { font: inherit; }
 .topbar .note { font-size: 12px; opacity: .75; }
 .spec { font-size: 14px; }
 .screen.panel { top: 50%; }
+
+/* Rauch-Effekt der letzten Karten */
+.puff { position: fixed; border-radius: 50%; pointer-events: none; filter: blur(9px); opacity: 0;
+  background: radial-gradient(circle at 45% 40%, rgba(236, 232, 224, 1), rgba(185, 178, 166, .85) 40%, rgba(140, 132, 120, .35) 62%, rgba(120, 112, 100, 0) 74%); }
+.dustring { position: fixed; border-radius: 50%; pointer-events: none; filter: blur(4px);
+  background: radial-gradient(ellipse, rgba(0,0,0,0) 40%, rgba(230, 220, 200, .6) 60%, rgba(0,0,0,0) 75%); }

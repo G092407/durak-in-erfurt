@@ -102,6 +102,25 @@ const botStep = () => {
   }
   return 'wait';
 };
+if (process.argv[3] === 'finale') {
+  await sleep(1500);
+  const st = await p0.evaluate(() => window.__durak.state());
+  const A = st.attacker, B = st.defender;
+  const put = (path, v) => fetch(`http://127.0.0.1:9000/${path}.json?ns=demo-durak-default-rtdb`, { method: 'PUT', headers: { Authorization: 'Bearer owner' }, body: JSON.stringify(v) });
+  const ns = { ...st, order: [A, B], helper: null, stockCount: 0, counts: { [A]: 1, [B]: 1 }, table: [], phase: 'attack', passed: {}, drawQueue: [], seq: st.seq + 5, turn: A, move: { type: 'draw' } };
+  await put(`hands/${code}/${A}`, ['S5']); await put(`hands/${code}/${B}`, ['S9']); await put(`secret/${code}/deck`, []);
+  await put(`rooms/${code}/state`, ns);
+  await sleep(1500);
+  const pageOf = async (u) => { for (const p of pages) if ((await p.evaluate(() => window.__durak.uid())) === u) return p; };
+  const ap = await pageOf(A);
+  console.log('A', A, 'uids', await Promise.all(pages.map((p) => p.evaluate(() => window.__durak.uid()))));
+  await ap.click('#hand [data-key="S5"]'); await sleep(300);
+  await ap.evaluate(() => [...document.querySelectorAll('#controls .btn')][0].click());
+  for (const t of [700, 1200, 1900, 2800, 4200]) { await sleep(t - (globalThis.__last || 0)); globalThis.__last = t; await ap.screenshot({ path: `/tmp/finale-${t}.png` }); }
+  console.log('Status:', await ap.evaluate(() => window.__durak.room().meta.status), JSON.stringify(await ap.evaluate(() => window.__durak.state().finalTable)));
+  console.log('Fehler:', errors.slice(0, 15).join('\n'));
+  await browser.close(); process.exit(0);
+}
 if (process.argv[3] === 'multi') {
   await sleep(1500);
   const st = await p0.evaluate(() => window.__durak.state());

@@ -267,7 +267,7 @@ function render() {
   renderMe(isPlay);
   renderOver();
 
-  const view = { seq: s && s.seq, round: s && s.round, phase: s && s.phase, table: s ? s.table : [], hand: hand.slice(), counts: s ? { ...s.counts } : {}, move: s && s.move, lastBout: s && s.lastBout, status: room.meta.status };
+  const view = { seq: s && s.seq, round: s && s.round, phase: s && s.phase, table: s ? (s.phase === 'over' ? (s.finalTable || []) : s.table) : [], hand: hand.slice(), counts: s ? { ...s.counts } : {}, move: s && s.move, lastBout: s && s.lastBout, status: room.meta.status };
   if (prevView && s) animate(prevView, view, before);
   prevView = view;
   maybeBanner();
@@ -477,7 +477,15 @@ function renderTable(isPlay) {
   battle.classList.remove('can-drop');
   battle.onclick = null;
   if (!s || !isPlay) {
-    if (s && s.trumpCard) { /* nach der Runde leerer Tisch */ }
+    // Nach der Runde: die zuletzt geworfenen Karten bleiben liegen.
+    if (s && s.phase === 'over' && room.meta.status === 'over') {
+      for (const p of s.finalTable || []) {
+        const pair = document.createElement('div'); pair.className = 'pair';
+        const a = cardEl(p.a); a.classList.add('att'); a.dataset.key = p.a; pair.append(a);
+        if (p.d) { const d = cardEl(p.d); d.classList.add('def'); d.dataset.key = p.d; pair.append(d); }
+        battle.append(pair);
+      }
+    }
     return;
   }
   if (s.stockCount > 0) {
@@ -676,10 +684,11 @@ function hintText(s) {
   return '';
 }
 
+let overDelayUntil = 0;
 function renderOver() {
   const box = $('over');
   const s = st();
-  if (!s || s.phase !== 'over' || room.meta.status !== 'over') { box.classList.add('hidden'); return; }
+  if (!s || s.phase !== 'over' || room.meta.status !== 'over' || Date.now() < overDelayUntil) { box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
   box.innerHTML = '';
   const h = document.createElement('h2');
@@ -739,6 +748,39 @@ function updateTimers() {
 }
 
 // ---------- Animationen ----------
+// Rauchwolke, wenn die letzten Karten auf den Tisch knallen.
+function smoke(rect) {
+  if (!rect || !rect.width) return;
+  const layer = $('fly');
+  const cx = rect.left + rect.width / 2, cy = rect.top + rect.height * 0.75;
+  const size = Math.max(130, rect.width * 1.9);
+  const N = 26;
+  for (let k = 0; k < N; k++) {
+    const p = document.createElement('div');
+    p.className = 'puff';
+    const s0 = size * (0.45 + Math.random() * 0.45);
+    p.style.width = p.style.height = s0 + 'px';
+    p.style.left = cx - s0 / 2 + 'px'; p.style.top = cy - s0 / 2 + 'px';
+    layer.append(p);
+    const ang = (k / N) * Math.PI * 2 + Math.random() * 0.5;
+    const dist = size * (0.35 + Math.random() * 0.6);
+    const dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist * 0.4 - size * (0.3 + Math.random() * 0.7);
+    const grow = 1.6 + Math.random() * 1.4;
+    p.animate([
+      { transform: 'translate(0,0) scale(.3)', opacity: 0 },
+      { transform: `translate(${dx * 0.4}px, ${dy * 0.2}px) scale(${grow * 0.65})`, opacity: 0.95, offset: 0.15 },
+      { transform: `translate(${dx * 0.7}px, ${dy * 0.55}px) scale(${grow * 0.85})`, opacity: 0.7, offset: 0.5 },
+      { transform: `translate(${dx}px, ${dy}px) scale(${grow})`, opacity: 0 },
+    ], { duration: 2400 + Math.random() * 1200, delay: Math.random() * 120, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' }).onfinish = () => p.remove();
+  }
+  // kurzer Staubring am Boden
+  const ring = document.createElement('div'); ring.className = 'dustring';
+  ring.style.left = cx - size + 'px'; ring.style.top = cy - size * 0.35 + 'px';
+  ring.style.width = size * 2 + 'px'; ring.style.height = size * 0.7 + 'px';
+  layer.append(ring);
+  ring.animate([{ transform: 'scale(.2)', opacity: .8 }, { transform: 'scale(1.4)', opacity: 0 }], { duration: 700, easing: 'ease-out', fill: 'forwards' }).onfinish = () => ring.remove();
+}
+
 function seatRect(u) {
   if (u === N.uid && st() && st().order.includes(N.uid)) return $('hand').getBoundingClientRect();
   const el = document.querySelector(`[data-fan="${u}"]`);
@@ -785,12 +827,24 @@ function animate(prev, view, before) {
   const prevTable = new Set(prev.table.flatMap((p) => [p.a, p.d].filter(Boolean)));
   const nowTable = new Set(view.table.flatMap((p) => [p.a, p.d].filter(Boolean)));
   let i = 0;
+  const finale = view.phase === 'over' && prev.phase !== 'over' && view.status === 'over';
+  if (finale) {
+    // Ergebnis erst zeigen, wenn sich der Rauch gelegt hat.
+    overDelayUntil = Date.now() + 3600;
+    setTimeout(render, 3700);
+  }
   for (const c of nowTable) {
     if (prevTable.has(c)) continue;
     const el = document.querySelector(`#battle [data-key="${c}"]`);
     if (!el) continue;
     const from = before.get(c) || seatRect(move.uid) || stockRect;
-    flight.fly({ from, toEl: el, face: c, delay: i++ * 80 });
+    const delay = i++ * 80;
+    flight.fly({ from, toEl: el, face: c, delay });
+    if (finale) setTimeout(() => { const t = document.querySelector(`#battle [data-key="${c}"]`) || el; smoke(t.getBoundingClientRect()); }, delay + 480);
+  }
+  if (finale && i === 0) {
+    // Letzte Karten lagen schon: Rauch über dem ganzen Stapel.
+    document.querySelectorAll('#battle .card').forEach((el, k) => setTimeout(() => smoke(el.getBoundingClientRect()), k * 90));
   }
   // 2) Karten verlassen den Tisch: Ablage (Bito) oder zum Aufnehmenden.
   const lb = view.lastBout;

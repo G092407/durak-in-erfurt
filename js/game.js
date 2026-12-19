@@ -362,7 +362,7 @@ function endBout(st, hands, took) {
   } else {
     st.discardCount = (st.discardCount || 0) + cards.length;
   }
-  st.lastBout = { took, defender: def, cards };
+  st.lastBout = { took, defender: def, cards, seq: st.seq, pairs: st.table.map((p) => ({ a: p.a, d: p.d || null })) };
   st.table = [];
   st.passed = {};
   st.taking = false;
@@ -429,6 +429,9 @@ function startNextBout(st) {
 // Punkte: Vorletzter 1 Punkt, davor jeweils +1. Durak −1.
 export function finalize(st) {
   st.phase = 'over';
+  // Die letzten Karten bleiben sichtbar liegen (für den Rauch-Effekt am Ende).
+  const t = st.table || [];
+  st.finalTable = t.length ? t.map((p) => ({ a: p.a, d: p.d || null })) : ((st.lastBout && st.lastBout.seq === st.seq && st.lastBout.pairs) || []);
   st.table = [];
   st.drawQueue = [];
   const pts = {};
