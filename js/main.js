@@ -21,6 +21,7 @@ let selected = new Set();
 let prevView = null;
 let lastErrTs = 0;
 let lastBannerSeq = null;
+let overDelayUntil = 0;
 let nickname = localStorage.getItem('durak-nick') || '';
 
 $('version').textContent = 'Version ' + VERSION;
@@ -40,6 +41,12 @@ if (BACKGROUND && BACKGROUND.image) {
   drawBackground($('bg'));
 }
 $('plane').style.transform = S.planeTransform();
+// Steht der Tisch schräg im Bild, drehen wir die Karten in der Tischmitte zurück, damit sie aufrecht wirken.
+{
+  const a = S.project(700, 430), b = S.project(800, 430);
+  const deg = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+  $('plane').style.setProperty('--up', (-deg).toFixed(1) + 'deg');
+}
 
 // ---------- Start ----------
 (async function boot() {
@@ -265,6 +272,10 @@ function render() {
   renderSeats(isPlay, viewer);
   renderTable(isPlay);
   renderMe(isPlay);
+  if (prevView && s && prevView.phase !== 'over' && s.phase === 'over' && room.meta.status === 'over') {
+    overDelayUntil = Date.now() + 3600;
+    setTimeout(render, 3700);
+  }
   renderOver();
 
   const view = { seq: s && s.seq, round: s && s.round, phase: s && s.phase, table: s ? (s.phase === 'over' ? (s.finalTable || []) : s.table) : [], hand: hand.slice(), counts: s ? { ...s.counts } : {}, move: s && s.move, lastBout: s && s.lastBout, status: room.meta.status };
@@ -431,7 +442,7 @@ function renderProps() {
     const c = document.createElement('div'); c.className = 'coaster'; c.style.left = x + 'px'; c.style.top = y + 'px'; props.append(c);
   }
   const slate = document.createElement('div'); slate.className = 'slate';
-  slate.style.left = '1000px'; slate.style.top = '430px';
+  slate.style.left = (hasImage && S.QUAD[0][0] > 450 ? 70 : 1000) + 'px'; slate.style.top = (hasImage && S.QUAD[0][0] > 450 ? 560 : 430) + 'px';
   const h = document.createElement('h4'); h.textContent = 'Punkte'; slate.append(h);
   const t = document.createElement('table');
   const sc = Object.entries(room.scores || {}).sort((a, b) => b[1].points - a[1].points).slice(0, 6);
@@ -444,6 +455,15 @@ function renderProps() {
   }
   slate.append(t);
   props.append(slate);
+  // Punktestand zusätzlich gut lesbar in der Infobox
+  const tb = $('tb-scores'); tb.innerHTML = '';
+  if (!sc.length) tb.textContent = 'noch keine Runde';
+  for (const [u, v] of sc) {
+    const row = document.createElement('div');
+    const a = document.createElement('span'); a.textContent = v.name + (u === N.uid ? ' (du)' : '');
+    const b = document.createElement('b'); b.textContent = v.points;
+    row.append(a, b); tb.append(row);
+  }
   // Krüge (aufrecht, daher flach gezeichnet und auf die Bierdeckel gestellt)
   const mugs = $('mugs');
   if (!mugs.childElementCount) {
@@ -684,7 +704,6 @@ function hintText(s) {
   return '';
 }
 
-let overDelayUntil = 0;
 function renderOver() {
   const box = $('over');
   const s = st();
@@ -828,11 +847,6 @@ function animate(prev, view, before) {
   const nowTable = new Set(view.table.flatMap((p) => [p.a, p.d].filter(Boolean)));
   let i = 0;
   const finale = view.phase === 'over' && prev.phase !== 'over' && view.status === 'over';
-  if (finale) {
-    // Ergebnis erst zeigen, wenn sich der Rauch gelegt hat.
-    overDelayUntil = Date.now() + 3600;
-    setTimeout(render, 3700);
-  }
   for (const c of nowTable) {
     if (prevTable.has(c)) continue;
     const el = document.querySelector(`#battle [data-key="${c}"]`);
